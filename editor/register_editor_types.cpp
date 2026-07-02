@@ -326,6 +326,7 @@ void register_editor_types() {
 		Texture3DEditor::init_shaders();
 		TextureLayeredEditor::init_shaders();
 		TexturePreview::init_shaders();
+		EditorNode3DGizmoPlugin::init_shaders();
 	}
 
 	// Required as GDExtensions can register docs at init time way before this
@@ -341,6 +342,7 @@ void unregister_editor_types() {
 	Texture3DEditor::finish_shaders();
 	TextureLayeredEditor::finish_shaders();
 	TexturePreview::finish_shaders();
+	EditorNode3DGizmoPlugin::finish_shaders();
 
 	EditorInspector::set_property_clipboard(EditorInspector::PropertyClipboard::Type::EMPTY, Variant());
 	EditorNode::cleanup();

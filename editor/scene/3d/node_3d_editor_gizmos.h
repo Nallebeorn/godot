@@ -160,9 +160,13 @@ public:
 	static const int ON_TOP = 2;
 
 protected:
+	static inline Ref<Shader> icon_shader_on_top;
+	static inline Ref<Shader> icon_shader_occluded;
+
 	int current_state;
 	HashSet<EditorNode3DGizmo *> current_gizmos;
 	HashMap<String, Vector<Ref<StandardMaterial3D>>> materials;
+	HashMap<String, Vector<Ref<Material>>> icon_materials;
 
 	static void _bind_methods();
 	virtual bool has_gizmo(Node3D *p_spatial);
@@ -193,12 +197,17 @@ protected:
 	GDVIRTUAL4(_commit_subgizmos, Ref<EditorNode3DGizmo>, Vector<int>, TypedArray<Transform3D>, bool)
 
 public:
+	static void init_shaders();
+	static void finish_shaders();
+
 	void create_material(const String &p_name, const Color &p_color, bool p_billboard = false, bool p_on_top = false, bool p_use_vertex_color = false);
 	void create_icon_material(const String &p_name, const Ref<Texture2D> &p_texture, bool p_on_top = false, const Color &p_albedo = Color(1, 1, 1, 1));
+	void create_icon_material_v2(const String &p_name, const Ref<Texture2D> &p_texture, bool p_on_top = false, const Color &p_albedo = Color(1, 1, 1, 1));
 	void create_handle_material(const String &p_name, bool p_billboard = false, const Ref<Texture2D> &p_texture = nullptr);
 	void add_material(const String &p_name, Ref<StandardMaterial3D> p_material);
 
 	Ref<StandardMaterial3D> get_material(const String &p_name, const Ref<EditorNode3DGizmo> &p_gizmo = Ref<EditorNode3DGizmo>());
+	Ref<Material> get_icon_material(const String &p_name, const Ref<EditorNode3DGizmo> &p_gizmo);
 
 	virtual String get_gizmo_name() const;
 	virtual int get_priority() const;

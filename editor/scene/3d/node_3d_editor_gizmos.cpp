@@ -33,6 +33,7 @@
 #include "core/math/geometry_2d.h"
 #include "core/math/geometry_3d.h"
 #include "core/object/class_db.h"
+#include "core/variant/variant.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
@@ -997,6 +998,37 @@ void EditorNode3DGizmoPlugin::create_icon_material(const String &p_name, const R
 	materials[p_name] = icons;
 }
 
+void EditorNode3DGizmoPlugin::create_icon_material_v2(const String &p_name, const Ref<Texture2D> &p_texture, bool p_on_top, const Color &p_albedo) {
+	Color instantiated_color = EDITOR_GET("editors/3d_gizmos/gizmo_colors/instantiated");
+
+	Vector<Ref<Material>> icons;
+
+	for (int i = 0; i < 8; i++) {
+		bool selected = i & 1;
+		bool instantiated = i & 2;
+		bool on_top = i & 4;
+
+		Ref<ShaderMaterial> icon = memnew(ShaderMaterial);
+
+		Color color = instantiated ? instantiated_color : p_albedo;
+
+		if (!selected) {
+			color.r *= 0.6;
+			color.g *= 0.6;
+			color.b *= 0.6;
+		}
+
+		icon->set_shader(on_top || p_on_top ? icon_shader_on_top : icon_shader_occluded);
+		icon->set_shader_parameter(SNAME("albedo_texture"), p_texture);
+		icon->set_shader_parameter(SNAME("albedo_color"), color);
+		icon->set_render_priority(ShaderMaterial::RENDER_PRIORITY_MIN);
+
+		icons.push_back(icon);
+	}
+
+	icon_materials[p_name] = icons;
+}
+
 void EditorNode3DGizmoPlugin::create_handle_material(const String &p_name, bool p_billboard, const Ref<Texture2D> &p_icon) {
 	Ref<StandardMaterial3D> handle_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 
@@ -1045,6 +1077,21 @@ Ref<StandardMaterial3D> EditorNode3DGizmoPlugin::get_material(const String &p_na
 	}
 
 	return mat;
+}
+
+Ref<Material> EditorNode3DGizmoPlugin::get_icon_material(const String &p_name, const Ref<EditorNode3DGizmo> &p_gizmo) {
+	ERR_FAIL_COND_V(!icon_materials.has(p_name), Ref<StandardMaterial3D>());
+	ERR_FAIL_COND_V(icon_materials[p_name].is_empty(), Ref<Material>());
+
+	if (p_gizmo.is_null() || icon_materials[p_name].size() == 1) {
+		return icon_materials[p_name][0];
+	}
+
+	bool on_top = current_state == ON_TOP && p_gizmo->is_selected();
+
+	int index = p_gizmo->is_selected() | (!p_gizmo->is_editable() << 1) | (on_top << 2);
+
+	return icon_materials[p_name][index];
 }
 
 String EditorNode3DGizmoPlugin::get_gizmo_name() const {
@@ -1115,6 +1162,60 @@ void EditorNode3DGizmoPlugin::_bind_methods() {
 	GDVIRTUAL_BIND(_get_subgizmo_transform, "gizmo", "subgizmo_id");
 	GDVIRTUAL_BIND(_set_subgizmo_transform, "gizmo", "subgizmo_id", "transform");
 	GDVIRTUAL_BIND(_commit_subgizmos, "gizmo", "ids", "restores", "cancel");
+}
+
+void EditorNode3DGizmoPlugin::init_shaders() {
+	String icon_shader_code_template = R"(
+shader_type spatial;
+render_mode %s unshaded, fog_disabled;
+
+uniform sampler2D albedo_texture : source_color;
+uniform vec4 albedo_color : source_color;
+
+void vertex() {
+	// Billboard
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
+			MAIN_CAM_INV_VIEW_MATRIX[0],
+			MAIN_CAM_INV_VIEW_MATRIX[1],
+			MAIN_CAM_INV_VIEW_MATRIX[2],
+			MODEL_MATRIX[3]);
+	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+
+	// FOV and distance independent size
+	const float default_fov = radians(70);
+	float tan_half_fov = abs(1.0 / PROJECTION_MATRIX[1][1]);
+	float scale = tan_half_fov / tan(default_fov / 2.0);
+
+	if (PROJECTION_MATRIX[3][3] == 0.0) { // perspective
+		if (IS_MULTIVIEW) {
+			scale *= length((MODELVIEW_MATRIX)[3].xyz);
+		} else {
+			scale *= -(MODELVIEW_MATRIX)[3].z;
+		}
+	}
+
+	MODELVIEW_MATRIX[0] *= scale;
+	MODELVIEW_MATRIX[1] *= scale;
+	MODELVIEW_MATRIX[2] *= scale;
+}
+
+void fragment() {
+	vec4 albedo = texture(albedo_texture, UV) * albedo_color;
+	ALBEDO = albedo.rgb;
+	ALPHA = albedo.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.1;
+}
+)";
+
+	icon_shader_on_top.instantiate();
+	icon_shader_on_top->set_code(vformat(icon_shader_code_template, "depth_test_disabled,"));
+	icon_shader_occluded.instantiate();
+	icon_shader_occluded->set_code(vformat(icon_shader_code_template, ""));
+}
+
+void EditorNode3DGizmoPlugin::finish_shaders() {
+	icon_shader_on_top.unref();
+	icon_shader_occluded.unref();
 }
 
 bool EditorNode3DGizmoPlugin::has_gizmo(Node3D *p_spatial) {
